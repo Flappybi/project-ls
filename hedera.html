@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HBAR Chart - Black Gold Pro</title>
+  <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.0.1/dist/lightweight-charts.standalone.production.js"></script>
+  <style>
+    body {
+      background-color: #000;
+      color: #FFD700;
+      font-family: "Segoe UI", sans-serif;
+      margin: 0;
+      overflow-x: hidden;
+    }
+    h2 {
+      margin: 20px 0 60px 0;
+      color: #FFD700;
+      text-shadow: 0 0 10px #FFD700;
+      text-align: center;
+      position: relative;
+      z-index: 5;
+    }
+    #chart-container {
+      position: relative;
+      width: 100%;
+      height: 500px;
+      margin-top: 20px;
+    }
+    #chart {
+      width: 100%;
+      height: 100%;
+    }
+    canvas.overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      cursor: crosshair;
+      z-index: 10;
+      pointer-events: auto;
+    }
+
+    #toolbar {
+      position: fixed;
+      top: 70px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: rgba(0,0,0,0.6);
+      padding: 8px 12px;
+      border-radius: 10px;
+      box-shadow: 0 0 15px #FFD70033;
+    }
+
+    button, select {
+      background-color: #111;
+      color: #FFD700;
+      border: 1px solid #FFD700;
+      padding: 6px 12px;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: 0.2s;
+      font-weight: bold;
+    }
+    button:hover, select:hover {
+      background-color: #222;
+      box-shadow: 0 0 10px #FFD700;
+    }
+    button.active {
+      background-color: #FFD700;
+      color: #000;
+      box-shadow: 0 0 15px #FFD700;
+    }
+
+    #zoomControls {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+  </style>
+</head>
+<body>
+  <h2>💎 HBAR/USDT Chart — Black & Gold Pro Edition</h2>
+
+  <div id="toolbar">
+    <select id="timeframe">
+      <option value="1">1D</option>
+      <option value="7">7D</option>
+      <option value="30" selected>30D</option>
+      <option value="90">90D</option>
+      <option value="180">180D</option>
+      <option value="365">1Y</option>
+    </select>
+
+    <button id="lineTool">📏 Line</button>
+    <button id="hLineTool">➖ Horizontal</button>
+    <button id="clearTool">🧹 Clear</button>
+
+    <div id="zoomControls">
+      <button id="zoomIn">🔍➕</button>
+      <button id="zoomOut">🔍➖</button>
+      <a href="galery.html" style="margin-left:10px; color:#FFD700; text-decoration:none; font-weight:bold;">← Back to Gallery</a>
+    </div>
+  </div>
+
+  <div id="chart-container">
+    <div id="chart"></div>
+    <canvas class="overlay"></canvas>
+  </div>
+
+  <script>
+    const chartContainer = document.getElementById('chart');
+    const chart = LightweightCharts.createChart(chartContainer, {
+      layout: { background: { color: '#000' }, textColor: '#FFD700' },
+      grid: { vertLines: { color: '#222' }, horzLines: { color: '#222' } },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+      timeScale: {
+        timeVisible: true,
+        secondsVisible: false,
+        borderColor: '#333',
+      },
+    });
+
+    const candleSeries = chart.addCandlestickSeries({
+      upColor: '#FFD700',
+      downColor: '#FF4500',
+      borderVisible: false,
+      wickUpColor: '#FFD700',
+      wickDownColor: '#FF4500'
+    });
+
+    async function loadCandles(days = 30) {
+      try {
+        // 🔥 Ganti coin ke HBAR (Hedera)
+        const res = await fetch(`https://api.coingecko.com/api/v3/coins/hedera-hashgraph/ohlc?vs_currency=usd&days=${days}`);
+        const data = await res.json();
+        const candles = data.map(d => ({
+          time: d[0] / 1000,
+          open: d[1],
+          high: d[2],
+          low: d[3],
+          close: d[4],
+        }));
+        candleSeries.setData(candles);
+
+        chart.timeScale().fitContent();
+        chart.applyOptions({
+          timeScale: {
+            rightOffset: 10,
+            barSpacing: 6,
+          },
+        });
+      } catch (e) {
+        console.warn("Error loading HBAR candles:", e);
+      }
+    }
+    loadCandles();
+
+    // === DRAWING TOOLS ===
+    const overlay = document.querySelector('canvas.overlay');
+    const ctx = overlay.getContext('2d');
+    let tool = null;
+    let start = null;
+    let drawings = [];
+
+    function resizeCanvas() {
+      overlay.width = chartContainer.clientWidth;
+      overlay.height = chartContainer.clientHeight;
+      drawAll();
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    overlay.addEventListener('mousedown', (e) => {
+      if (!tool) return;
+      const rect = overlay.getBoundingClientRect();
+      start = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    });
+
+    overlay.addEventListener('mouseup', (e) => {
+      if (!tool || !start) return;
+      const rect = overlay.getBoundingClientRect();
+      const end = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+
+      drawings.push({ tool, start, end });
+      drawAll();
+      start = null;
+    });
+
+    function drawAll() {
+      ctx.clearRect(0, 0, overlay.width, overlay.height);
+      drawings.forEach(d => {
+        ctx.strokeStyle = d.tool === 'line' ? '#FFD700' : '#FFAE00';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        if (d.tool === 'line') {
+          ctx.moveTo(d.start.x, d.start.y);
+          ctx.lineTo(d.end.x, d.end.y);
+        } else if (d.tool === 'hLine') {
+          ctx.moveTo(0, d.start.y);
+          ctx.lineTo(overlay.width, d.start.y);
+        }
+        ctx.stroke();
+      });
+    }
+
+    // === TOOLS ===
+    const buttons = document.querySelectorAll('#toolbar button');
+    function setActiveTool(selectedTool) {
+      tool = selectedTool;
+      buttons.forEach(btn => btn.classList.remove('active'));
+      if (selectedTool) {
+        document.getElementById(selectedTool + 'Tool').classList.add('active');
+      }
+    }
+
+    document.getElementById('lineTool').onclick = () => setActiveTool('line');
+    document.getElementById('hLineTool').onclick = () => setActiveTool('hLine');
+    document.getElementById('clearTool').onclick = () => {
+      drawings = [];
+      ctx.clearRect(0, 0, overlay.width, overlay.height);
+      setActiveTool(null);
+    };
+
+    // === TIMEFRAME ===
+    document.getElementById('timeframe').addEventListener('change', e => loadCandles(e.target.value));
+
+    // === ZOOM ===
+    const timeScale = chart.timeScale();
+    document.getElementById('zoomIn').onclick = () => {
+      const opt = chart.options().timeScale;
+      opt.barSpacing = Math.min(opt.barSpacing + 3, 30);
+      chart.applyOptions({ timeScale: opt });
+    };
+    document.getElementById('zoomOut').onclick = () => {
+      const opt = chart.options().timeScale;
+      opt.barSpacing = Math.max(opt.barSpacing - 3, 2);
+      chart.applyOptions({ timeScale: opt });
+    };
+  </script>
+</body>
+</html>
